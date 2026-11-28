@@ -358,6 +358,7 @@ export default function QuotationForm({ products, existing, onCancel, onSaved, o
             <thead>
               <tr>
                 <th style={{ minWidth: 190 }}>Item</th>
+                <th style={{ minWidth: 170 }}>Description</th>
                 {!isIndividual && <th style={{ width: 96 }}>HSN</th>}
                 <th style={{ width: 66 }}>Qty</th>
                 <th style={{ width: 66 }}>UOM</th>
@@ -389,25 +390,17 @@ export default function QuotationForm({ products, existing, onCancel, onSaved, o
                         />
                       </div>
 
-                      <div style={{ display: 'flex', gap: 4 }}>
+                      {/* Catalogue items inherit their unit; a one-off item
+                          has none, so it needs to be set here. */}
+                      {isCustom && (
                         <input
-                          placeholder="Description (optional)"
-                          value={l.description}
-                          onChange={e => setLine(i, { description: e.target.value })}
-                          style={{ fontSize: 11, flex: 1 }}
+                          placeholder="unit (pcs, kg, box…)"
+                          value={l.unit}
+                          onChange={e => setLine(i, { unit: e.target.value })}
+                          style={{ fontSize: 11, width: 120, marginBottom: 3 }}
+                          title="Unit (pcs, kg, box…)"
                         />
-                        {/* Catalogue items inherit their unit; a one-off item
-                            has none, so it needs to be set here. */}
-                        {isCustom && (
-                          <input
-                            placeholder="unit"
-                            value={l.unit}
-                            onChange={e => setLine(i, { unit: e.target.value })}
-                            style={{ fontSize: 11, width: 60 }}
-                            title="Unit (pcs, kg, box…)"
-                          />
-                        )}
-                      </div>
+                      )}
 
                       {l.available_stock != null && (
                         <div style={{ fontSize: 10, marginTop: 3, color: over ? 'var(--red)' : 'var(--text3)' }}>
@@ -431,6 +424,14 @@ export default function QuotationForm({ products, existing, onCancel, onSaved, o
                         />
                         Not available
                       </label>
+                    </td>
+                    <td style={cellStyle} data-label="Description">
+                      <input
+                        placeholder="Description (optional)"
+                        value={l.description}
+                        onChange={e => setLine(i, { description: e.target.value })}
+                        style={{ fontSize: 12 }}
+                      />
                     </td>
                     {!isIndividual && (
                       <td style={cellStyle} data-label="HSN">
