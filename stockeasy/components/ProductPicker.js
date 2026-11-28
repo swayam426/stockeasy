@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
+import { matchScore } from '../lib/searchMatch';
 
 /**
  * Type-to-search product selector.
@@ -25,6 +26,58 @@ export default function ProductPicker({
 
   const selected = products.find(p => String(p.id) === String(value));
 
+  // The quotation lines sit inside a horizontally scrolling table, which
+  // clips anything that hangs below it — so only one result was visible
+  // and the rest needed scrolling. Positioning the menu against the
+  // window ('fixed') lets it escape that clipping, and it flips upward
+  // when there isn't room underneath.
+  const [menuStyle, setMenuStyle] = useState(null);
+
+  useEffect(() => {
+    if (!open) { setMenuStyle(null); return; }
+    function place(e) {
+      // Scrolling the result list itself must not re-position it — that
+      // fed back into hover/scroll and made the whole row jitter.
+      if (e && e.target && listRef.current && listRef.current.contains(e.target)) return;
+      const el = wrapRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      // Always opens downward, like the client search.
+      const below = window.innerHeight - r.bottom - 12;
+      const next = {
+        position: 'fixed',
+        left: Math.round(r.left),
+        width: Math.round(Math.max(r.width, 300)),
+        right: 'auto',
+        top: Math.round(r.bottom + 4),
+        maxHeight: Math.round(Math.max(160, Math.min(340, below))),
+      };
+      // Same numbers → keep the old object, so no re-render happens.
+      setMenuStyle(prev =>
+        prev && prev.left === next.left && prev.top === next.top &&
+        prev.width === next.width && prev.maxHeight === next.maxHeight ? prev : next);
+    }
+    place();
+    window.addEventListener('resize', place);
+    // Capture scrolls from any ancestor, not just the window.
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open]);
+
+  // Near the bottom of the screen there isn't room to open downward, so
+  // bring the box up the page — ONCE, when it opens. (Doing this on every
+  // keystroke made the page jump around while typing.)
+  useEffect(() => {
+    if (!open) return;
+    const el = wrapRef.current;
+    if (el && window.innerHeight - el.getBoundingClientRect().bottom < 300) {
+      el.scrollIntoView({ block: 'center' });
+    }
+  }, [open]);
+
   // Close when clicking away, so the dropdown doesn't linger over the form.
   useEffect(() => {
     function onDocClick(e) {
@@ -39,12 +92,14 @@ export default function ProductPicker({
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
+    // Google-style word-start matching, best matches first.
     const list = !q
       ? products
-      : products.filter(p =>
-          (p.name || '').toLowerCase().includes(q) ||
-          (p.sku || '').toLowerCase().includes(q)
-        );
+      : products
+          .map((p, idx) => ({ p, idx, s: matchScore(q, p.name, `${p.sku || ''} ${p.hsn_code || ''}`) }))
+          .filter(x => x.s !== null)
+          .sort((a, b) => a.s - b.s || String(a.p.name).localeCompare(String(b.p.name)) || a.idx - b.idx)
+          .map(x => x.p);
     // Cap the rendered list — 368 DOM rows per line item, across several
     // lines, makes typing feel sluggish. Narrowing the query reveals the rest.
     return list.slice(0, 50);
@@ -53,10 +108,20 @@ export default function ProductPicker({
   useEffect(() => { setHighlight(0); }, [query]);
 
   // Keep the highlighted row scrolled into view during keyboard nav.
+  // Only for ARROW KEYS. Hovering also changes the highlight, and
+  // auto-scrolling then fought the mouse wheel — the jitter you saw.
+  const keyNav = useRef(false);
   useEffect(() => {
-    if (!open || !listRef.current) return;
-    const el = listRef.current.children[highlight];
-    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    if (!open || !listRef.current || !keyNav.current) return;
+    keyNav.current = false;
+    // Scroll only the list itself. scrollIntoView() also scrolls the page.
+    const list = listRef.current;
+    const el = list.children[highlight];
+    if (!el) return;
+    if (el.offsetTop < list.scrollTop) list.scrollTop = el.offsetTop;
+    else if (el.offsetTop + el.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = el.offsetTop + el.offsetHeight - list.clientHeight;
+    }
   }, [highlight, open]);
 
   const trimmed = query.trim();
@@ -98,9 +163,11 @@ export default function ProductPicker({
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      keyNav.current = true;
       setHighlight(h => Math.min(h + 1, optionCount - 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      keyNav.current = true;
       setHighlight(h => Math.max(h - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
@@ -146,7 +213,7 @@ export default function ProductPicker({
       </div>
 
       {open && (
-        <div className="pp-menu" ref={listRef} role="listbox">
+        <div className="pp-menu" ref={listRef} role="listbox" style={menuStyle || undefined}>
           {matches.length === 0 && !showCustom ? (
             <div className="pp-empty">Type to search your inventory</div>
           ) : (

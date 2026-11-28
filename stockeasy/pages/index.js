@@ -6,6 +6,7 @@ import ClientsTab from '../components/ClientsTab';
 import ModulePicker from '../components/ModulePicker';
 import { downloadXlsx } from '../lib/xlsx';
 import InventoryImport from '../components/InventoryImport';
+import { matchScore } from '../lib/searchMatch';
 import { DownloadCloud } from '../components/Icons';
 import ProductPicker from '../components/ProductPicker';
 import InventorySearch from '../components/InventorySearch';
@@ -305,7 +306,8 @@ function InventoryTab({ products, onRefresh, onAlert, stockFilter, setStockFilte
   const [editProduct, setEditProduct] = useState(null);
 
   const filtered = products.filter(p => {
-    const matchSearch = !search || p.name.toLowerCase().includes(search.toLowerCase()) || p.sku.toLowerCase().includes(search.toLowerCase());
+    // Same word-start rule as the dropdown, so the table and the list agree.
+    const matchSearch = !search.trim() || matchScore(search, p.name, `${p.sku || ''} ${p.hsn_code || ''}`) !== null;
     const matchStock = !stockFilter || stockFilter === 'all' ||
       (stockFilter === 'low' && Number(p.qty) > 0 && Number(p.qty) <= Number(p.threshold)) ||
       (stockFilter === 'out' && Number(p.qty) === 0);

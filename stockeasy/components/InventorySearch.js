@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
+import { matchScore } from '../lib/searchMatch';
 
 /**
  * Inventory search with a live results dropdown.
@@ -33,21 +34,31 @@ export default function InventorySearch({ products, value, onChange }) {
 
   const matches = useMemo(() => {
     if (!query) return [];
-    const list = products.filter(p =>
-      (p.name || '').toLowerCase().includes(query) ||
-      (p.sku || '').toLowerCase().includes(query) ||
-      (p.hsn_code || '').toLowerCase().includes(query)
-    );
+    // Google-style: the typed text must match the START of a word in the
+    // name (SKU / HSN count too, but rank lower) — see lib/searchMatch.js.
+    const list = products
+      .map((p, idx) => ({ p, idx, s: matchScore(query, p.name, `${p.sku || ''} ${p.hsn_code || ''}`) }))
+      .filter(x => x.s !== null)
+      .sort((a, b) => a.s - b.s || String(a.p.name).localeCompare(String(b.p.name)) || a.idx - b.idx)
+      .map(x => x.p);
     // Capped for responsiveness; narrowing the query reveals the rest.
     return list.slice(0, 50);
   }, [products, query]);
 
   useEffect(() => { setHighlight(0); }, [query]);
 
+  const keyNav = useRef(false); // auto-scroll for arrow keys only, not hover
   useEffect(() => {
-    if (!open || !listRef.current) return;
+    if (!open || !listRef.current || !keyNav.current) return;
+    keyNav.current = false;
     const el = listRef.current.children[highlight];
-    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    if (!el) return;
+    // Scroll the list only — scrollIntoView() would also move the page.
+    const list = listRef.current;
+    if (el.offsetTop < list.scrollTop) list.scrollTop = el.offsetTop;
+    else if (el.offsetTop + el.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = el.offsetTop + el.offsetHeight - list.clientHeight;
+    }
   }, [highlight, open]);
 
   function choose(p) {
@@ -64,9 +75,11 @@ export default function InventorySearch({ products, value, onChange }) {
     if (!open) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      keyNav.current = true;
       setHighlight(h => Math.min(h + 1, matches.length - 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      keyNav.current = true;
       setHighlight(h => Math.max(h - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();

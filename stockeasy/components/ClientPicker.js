@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
+import { matchScore, splitPrefix } from '../lib/searchMatch';
 
 /**
  * Type-to-search client picker.
@@ -38,8 +39,9 @@ export default function ClientPicker({ clients, history, selectedId, selectedNam
       name: c.name || '',
       sub: [c.gst_number && `GST ${c.gst_number}`, c.phone, (c.billing_address || '').split('\n')[0]]
         .filter(Boolean).join(' · '),
-      hay: [c.name, c.contact_person, c.phone, c.email, c.gst_number, c.billing_address, c.shipping_address]
-        .join(' ').toLowerCase(),
+      // Extra details are searchable too, but only match at word starts and
+      // rank below name matches (see lib/searchMatch.js).
+      details: [c.contact_person, c.phone, c.email, c.gst_number].join(' '),
       group: 'Saved clients',
     }));
     const savedNames = new Set(saved.map(s => s.name.trim().toLowerCase()));
@@ -49,19 +51,40 @@ export default function ClientPicker({ clients, history, selectedId, selectedNam
         id: `history:${p.name}`,
         name: p.name,
         sub: 'From sales history — name only',
-        hay: p.name.toLowerCase(),
+        details: '',
         group: 'Past customers',
       }));
     const all = [...saved, ...past];
-    const hit = q ? all.filter(o => o.hay.includes(q)) : all;
-    return hit.slice(0, 60);
+    if (!q) return all.slice(0, 60);
+
+    // Keep matches only, best first; ties keep the saved-before-history
+    // order and then alphabetical.
+    return all
+      .map((o, idx) => ({ o, idx, s: matchScore(q, o.name, o.details) }))
+      .filter(x => x.s !== null)
+      .sort((a, b) =>
+        a.s - b.s ||
+        (a.o.group === b.o.group ? 0 : a.o.group === 'Saved clients' ? -1 : 1) ||
+        a.o.name.localeCompare(b.o.name) ||
+        a.idx - b.idx)
+      .map(x => x.o)
+      .slice(0, 60);
   }, [clients, history, q]);
 
   useEffect(() => { setHighlight(0); }, [q]);
+  const keyNav = useRef(false); // auto-scroll for arrow keys only, not hover
   useEffect(() => {
-    if (!open || !listRef.current) return;
+    if (!open || !listRef.current || !keyNav.current) return;
+    keyNav.current = false;
     const el = listRef.current.querySelectorAll('[role=option]')[highlight];
-    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    if (!el) return;
+    // Scroll the list only — scrollIntoView() would also move the page.
+    const list = listRef.current;
+    const top = el.offsetTop;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (top + el.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = top + el.offsetHeight - list.clientHeight;
+    }
   }, [highlight, open]);
 
   function choose(o) {
@@ -75,9 +98,11 @@ export default function ClientPicker({ clients, history, selectedId, selectedNam
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (!open) { setOpen(true); return; }
+      keyNav.current = true;
       setHighlight(h => Math.min(h + 1, options.length - 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      keyNav.current = true;
       setHighlight(h => Math.max(h - 1, 0));
     } else if (e.key === 'Enter' && open) {
       e.preventDefault();
@@ -134,7 +159,16 @@ export default function ClientPicker({ clients, history, selectedId, selectedNam
                   onMouseDown={(e) => { e.preventDefault(); choose(o); }}
                 >
                   <div className="pp-option-main">
-                    <div className="pp-option-name">{o.name}</div>
+                    <div className="pp-option-name">
+                      {(() => {
+                        // Typed part in regular weight, the rest bold —
+                        // like Google's suggestions.
+                        const [typed, rest] = splitPrefix(o.name, query);
+                        return typed
+                          ? <><span style={{ fontWeight: 400 }}>{typed}</span>{rest}</>
+                          : o.name;
+                      })()}
+                    </div>
                     {o.sub && <div className="pp-option-sub">{o.sub}</div>}
                   </div>
                 </div>

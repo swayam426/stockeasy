@@ -191,7 +191,15 @@ export default function QuotationsTab({ products, onAlert }) {
               </thead>
               <tbody>
                 {filtered.map(q => (
-                  <tr key={q.id}>
+                  <tr
+                    key={q.id}
+                    className="q-row-click"
+                    onClick={(e) => {
+                      // Buttons and the status dropdown keep their own behaviour.
+                      if (e.target.closest('button, select, option, a, input, label')) return;
+                      openQuote(q.id, 'view');
+                    }}
+                  >
                     <td data-label="Quotation">
                       <strong>{q.quote_number}</strong>
                       <div style={{ fontSize: 11, color: 'var(--text3)' }}>

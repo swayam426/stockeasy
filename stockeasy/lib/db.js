@@ -7,9 +7,28 @@ export function getDb() {
   return neon(process.env.DATABASE_URL);
 }
 
-export async function initDb() {
-  const sql = getDb();
+/**
+ * Creates tables and applies migrations — but only ONCE per server
+ * instance. Every API route calls initDb(), and the setup below is ~15
+ * separate database round trips; running it on every request made each
+ * page load and button click wait on all of them. Now the first request
+ * after a cold start pays that cost and the rest return immediately.
+ */
+let setupPromise = null;
 
+export function initDb() {
+  const sql = getDb();
+  if (!setupPromise) {
+    setupPromise = runSetup(sql).catch((err) => {
+      // Don't cache a failure — let the next request try again.
+      setupPromise = null;
+      throw err;
+    });
+  }
+  return setupPromise.then(() => sql);
+}
+
+async function runSetup(sql) {
   await sql`
     CREATE TABLE IF NOT EXISTS products (
       id        SERIAL PRIMARY KEY,
@@ -188,8 +207,6 @@ export async function initDb() {
       last_seq  INTEGER NOT NULL DEFAULT 0
     )
   `;
-
-  return sql;
 }
 
 /**

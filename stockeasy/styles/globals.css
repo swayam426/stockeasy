@@ -1607,3 +1607,7 @@ tbody tr:hover td {
   top: 0;
 }
 .pp-menu { max-height: 340px; }
+
+/* Quotation list rows open the quotation when clicked anywhere. */
+.q-row-click { cursor: pointer; }
+.q-row-click:hover td { background: var(--surface2); }
