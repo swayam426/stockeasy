@@ -201,12 +201,17 @@ export default function ProductPicker({
           aria-expanded={open}
           aria-autocomplete="list"
         />
-        {selected && !open && (
+        {(query || display) && (
           <button
             type="button"
             className="pp-clear"
             title="Clear"
-            onClick={(e) => { e.stopPropagation(); choose(null); }}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (query) { setQuery(''); inputRef.current?.focus(); }  // clear what was typed
+              else choose(null);                                       // clear the chosen item
+            }}
           >×</button>
         )}
         <span className="pp-caret">⌄</span>
