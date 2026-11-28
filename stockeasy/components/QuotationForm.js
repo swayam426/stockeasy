@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { calcQuotation, formatPaise, GST_RATES } from '../lib/quoteMath';
 import ProductPicker from './ProductPicker';
+import ClientPicker from './ClientPicker';
 
 const todayISO = () => new Date().toISOString().split('T')[0];
 const plusDays = (n) => new Date(Date.now() + n * 86400000).toISOString().split('T')[0];
@@ -269,24 +270,13 @@ export default function QuotationForm({ products, existing, onCancel, onSaved, o
         <div className="form-row">
           <div className="form-group">
             <label>Select Saved Client</label>
-            <select
-              value={header.client_id || (header.client_name && !header.client_id ? `history:${header.client_name}` : '')}
-              onChange={e => pickClient(e.target.value)}
-            >
-              <option value="">— New / one-off client —</option>
-              {clients.length > 0 && (
-                <optgroup label="Saved clients">
-                  {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </optgroup>
-              )}
-              {knownParties.length > 0 && (
-                <optgroup label="From sales history (name only)">
-                  {knownParties.map(p => (
-                    <option key={p.name} value={`history:${p.name}`}>{p.name}</option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
+            <ClientPicker
+              clients={clients}
+              history={knownParties}
+              selectedId={header.client_id}
+              selectedName={header.client_name}
+              onPick={pickClient}
+            />
           </div>
           <div className="form-group">
             <label>Client / Company Name *</label>

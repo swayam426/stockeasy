@@ -62,10 +62,16 @@ input:focus, select:focus, textarea:focus {
 }
 
 /* Layout */
+/* Full-width layout: content spans the whole window, with a comfortable
+   gutter either side, like a desktop billing app. */
 .container {
-  max-width: 1100px;
+  width: 100%;
+  max-width: none;
   margin: 0 auto;
-  padding: 0 1rem;
+  padding: 0 2rem;
+}
+@media (max-width: 900px) {
+  .container { padding: 0 1rem; }
 }
 
 /* Topbar */
@@ -1587,3 +1593,17 @@ tbody tr:hover td {
    rise beside it rather than below, so the page stays compact. */
 .quote-doc .q-seal { display: flex; justify-content: flex-end; margin: 4px 0 0; height: 0; }
 .quote-doc .q-seal img { display: block; margin-top: 2px; position: relative; z-index: 1; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+
+/* Client picker: group labels inside the search dropdown. */
+.pp-group {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--text3);
+  background: var(--surface2);
+  position: sticky;
+  top: 0;
+}
+.pp-menu { max-height: 340px; }
