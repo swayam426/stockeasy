@@ -19,6 +19,11 @@ export default function ProductPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  // False until the user edits. Until then the box shows the current name as
+  // real text (so you can fix one letter instead of retyping it all) while
+  // the list still offers every product.
+  const [typing, setTyping] = useState(false);
+  const commitOnLeave = useRef(null); // always points at the latest render's logic
   const [highlight, setHighlight] = useState(0);
   const wrapRef = useRef(null);
   const inputRef = useRef(null);
@@ -82,8 +87,9 @@ export default function ProductPicker({
   useEffect(() => {
     function onDocClick(e) {
       if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        if (commitOnLeave.current) commitOnLeave.current();
         setOpen(false);
-        setQuery('');
+        setQuery(''); setTyping(false);
       }
     }
     document.addEventListener('mousedown', onDocClick);
@@ -139,15 +145,25 @@ export default function ProductPicker({
   function choose(p) {
     onPick(p ? p.id : '');
     setOpen(false);
-    setQuery('');
+    setQuery(''); setTyping(false);
   }
 
   function chooseCustom() {
     if (!trimmed || !onCustom) return;
     onCustom(trimmed);
     setOpen(false);
-    setQuery('');
+    setQuery(''); setTyping(false);
   }
+
+  // Clicking elsewhere with edited text keeps what was typed — an exact
+  // catalogue name picks that product, anything else becomes a one-off
+  // item. Previously this threw the edit away, so the name vanished.
+  commitOnLeave.current = () => {
+    if (!typing || !trimmed) return;
+    const exact = products.find(p => (p.name || '').toLowerCase() === trimmed.toLowerCase());
+    if (exact) onPick(exact.id);
+    else if (onCustom) onCustom(trimmed);
+  };
 
   function commitHighlight() {
     if (showCustom && highlight === customIndex) chooseCustom();
@@ -178,7 +194,7 @@ export default function ProductPicker({
       if (showCustom && matches.length === 0) chooseCustom();
     } else if (e.key === 'Escape') {
       setOpen(false);
-      setQuery('');
+      setQuery(''); setTyping(false);
     }
   }
 
@@ -192,16 +208,16 @@ export default function ProductPicker({
         <input
           ref={inputRef}
           className="pp-input"
-          value={open ? query : display}
-          placeholder={display ? display : placeholder}
-          onChange={e => { setQuery(e.target.value); setOpen(true); }}
+          value={typing ? query : display}
+          placeholder={placeholder}
+          onChange={e => { setQuery(e.target.value); setTyping(true); setOpen(true); }}
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}
           role="combobox"
           aria-expanded={open}
           aria-autocomplete="list"
         />
-        {(query || display) && (
+        {(typing ? query : display) && (
           <button
             type="button"
             className="pp-clear"
@@ -209,7 +225,7 @@ export default function ProductPicker({
             onMouseDown={(e) => e.preventDefault()}
             onClick={(e) => {
               e.stopPropagation();
-              if (query) { setQuery(''); inputRef.current?.focus(); }  // clear what was typed
+              if (typing) { setQuery(''); inputRef.current?.focus(); }  // empty the box, keep it open
               else choose(null);                                       // clear the chosen item
             }}
           >×</button>
