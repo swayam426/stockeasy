@@ -44,7 +44,11 @@ export default async function handler(req, res) {
     // Exclude anything already promoted to a client record. Compared
     // case-insensitively so "Jasmi Plant B" won't reappear alongside
     // an existing "JASMI PLANT B".
-    const existing = await sql`SELECT LOWER(TRIM(name)) AS name FROM clients`;
+    // ?all=1 keeps them — the Inflow/Outflow forms want every party you've
+    // traded with, saved client or not.
+    const existing = req.query.all === '1'
+      ? []
+      : await sql`SELECT LOWER(TRIM(name)) AS name FROM clients`;
     const taken = new Set(existing.map(r => r.name));
 
     const parties = rows

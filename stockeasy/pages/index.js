@@ -7,6 +7,7 @@ import ModulePicker from '../components/ModulePicker';
 import { downloadXlsx } from '../lib/xlsx';
 import InventoryImport from '../components/InventoryImport';
 import { matchScore } from '../lib/searchMatch';
+import SuggestInput from '../components/SuggestInput';
 import { DownloadCloud } from '../components/Icons';
 import ProductPicker from '../components/ProductPicker';
 import InventorySearch from '../components/InventorySearch';
@@ -488,6 +489,69 @@ function InventoryTab({ products, onRefresh, onAlert, stockFilter, setStockFilte
   );
 }
 
+const fmtShort = (d) => (d ? new Date(d).toLocaleDateString('en-IN') : '');
+
+/**
+ * Suggestions for the Supplier / Customer box: everyone already recorded
+ * on past stock movements (plus saved clients, for outflow), each with a
+ * one-line summary so the right one is easy to spot.
+ */
+function usePartyOptions(type, refreshKey) {
+  const [options, setOptions] = useState([]);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const [pr, cr] = await Promise.all([
+          fetch(`/api/known-parties?type=${type}&all=1`).then(r => r.json()).catch(() => []),
+          type === 'out' ? fetch('/api/clients').then(r => r.json()).catch(() => []) : Promise.resolve([]),
+        ]);
+        const seen = new Set();
+        const list = [];
+        (Array.isArray(pr) ? pr : []).forEach(p => {
+          seen.add(p.name.toLowerCase());
+          list.push({
+            label: p.name,
+            sub: `${p.txn_count} ${type === 'in' ? 'purchase' : 'sale'}${p.txn_count === 1 ? '' : 's'} · last ${fmtShort(p.last_date)}`,
+          });
+        });
+        (Array.isArray(cr) ? cr : []).forEach(c => {
+          if (!c.name || seen.has(c.name.toLowerCase())) return;
+          seen.add(c.name.toLowerCase());
+          list.push({ label: c.name, sub: 'Saved client' });
+        });
+        if (live) setOptions(list);
+      } catch { /* suggestions are optional */ }
+    })();
+    return () => { live = false; };
+  }, [type, refreshKey]);
+  return options;
+}
+
+/** Suggestions for the history search: products and parties seen in the list. */
+function historyOptions(txs) {
+  if (!txs) return [];
+  const products = new Map();
+  const parties = new Map();
+  txs.forEach(t => {
+    const add = (map, key) => {
+      if (!key) return;
+      const cur = map.get(key) || { n: 0, last: null, qty: 0 };
+      cur.n += 1;
+      cur.qty += Number(t.qty) || 0;
+      if (!cur.last || new Date(t.date) > new Date(cur.last)) cur.last = t.date;
+      map.set(key, cur);
+    };
+    add(products, t.product_name);
+    add(parties, t.party);
+  });
+  const toOpts = (map, tag) => Array.from(map, ([label, v]) => ({
+    label, tag,
+    sub: `${v.n} entr${v.n === 1 ? 'y' : 'ies'} · ${v.qty} units · last ${fmtShort(v.last)}`,
+  }));
+  return [...toOpts(products, 'product'), ...toOpts(parties, 'party')];
+}
+
 function InflowTab({ products, onRefresh, onAlert }) {
   const [form, setForm] = useState({ product_id: '', qty: '', supplier: '', note: '', date: new Date().toISOString().split('T')[0] });
   const [loading, setLoading] = useState(false);
@@ -495,6 +559,8 @@ function InflowTab({ products, onRefresh, onAlert }) {
   const [editTx, setEditTx] = useState(null);
   const [inflowSearch, setInflowSearch] = useState('');
   const [groupBy, setGroupBy] = useState(false);
+  const [partyKey, setPartyKey] = useState(0);
+  const partyOptions = usePartyOptions('in', partyKey);
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
   const loadTxs = useCallback(async () => {
@@ -530,6 +596,7 @@ function InflowTab({ products, onRefresh, onAlert }) {
     const p = products.find(x => x.id === parseInt(form.product_id));
     onAlert(`${form.qty} units added to "${p?.name}". New stock: ${data.product.qty}`, 'success');
     setForm(f => ({ ...f, product_id: '', qty: '', supplier: '', note: '' }));
+    setPartyKey(k => k + 1);
     onRefresh(); loadTxs();
   }
 
@@ -574,7 +641,12 @@ function InflowTab({ products, onRefresh, onAlert }) {
           <div className="form-row">
             <div className="form-group">
               <label>Supplier / Source</label>
-              <input value={form.supplier} onChange={e => set('supplier', e.target.value)} placeholder="e.g. Raj Traders" />
+              <SuggestInput
+                value={form.supplier}
+                onChange={(v) => set('supplier', v)}
+                options={partyOptions}
+                placeholder="Type to search suppliers, or enter a new one…"
+              />
             </div>
             <div className="form-group">
               <label>Date</label>
@@ -592,10 +664,12 @@ function InflowTab({ products, onRefresh, onAlert }) {
       </div>
 
       <div className="search-bar">
-        <input
-          placeholder="Search by product name or supplier..."
+        <SuggestInput
           value={inflowSearch}
-          onChange={e => setInflowSearch(e.target.value)}
+          onChange={setInflowSearch}
+          options={historyOptions(txs)}
+          tagLabel={(t) => (t === 'party' ? 'Supplier' : 'Product')}
+          placeholder="Search by product name or supplier..."
         />
       </div>
 
@@ -689,6 +763,8 @@ function OutflowTab({ products, onRefresh, onAlert }) {
   const [outflowSearch, setOutflowSearch] = useState('');
   const [groupBy, setGroupBy] = useState(false);
   const [editTx, setEditTx] = useState(null);
+  const [partyKey, setPartyKey] = useState(0);
+  const partyOptions = usePartyOptions('out', partyKey);
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
   const loadTxs = useCallback(async () => {
@@ -720,6 +796,7 @@ function OutflowTab({ products, onRefresh, onAlert }) {
       setTimeout(() => onAlert(`⚠️ Low stock: "${p?.name}" has only ${data.product.qty} left!`, 'error'), 4200);
     }
     setForm(f => ({ ...f, product_id: '', qty: '', customer: '', note: '' }));
+    setPartyKey(k => k + 1);
     onRefresh(); loadTxs();
   }
 
@@ -771,7 +848,12 @@ function OutflowTab({ products, onRefresh, onAlert }) {
           <div className="form-row">
             <div className="form-group">
               <label>Customer / Destination</label>
-              <input value={form.customer} onChange={e => set('customer', e.target.value)} placeholder="e.g. Walk-in, Shop Name" />
+              <SuggestInput
+                value={form.customer}
+                onChange={(v) => set('customer', v)}
+                options={partyOptions}
+                placeholder="Type to search customers, or enter a new one…"
+              />
             </div>
             <div className="form-group">
               <label>Date</label>
@@ -789,10 +871,12 @@ function OutflowTab({ products, onRefresh, onAlert }) {
       </div>
 
       <div className="search-bar">
-        <input
-          placeholder="Search by product name or customer..."
+        <SuggestInput
           value={outflowSearch}
-          onChange={e => setOutflowSearch(e.target.value)}
+          onChange={setOutflowSearch}
+          options={historyOptions(txs)}
+          tagLabel={(t) => (t === 'party' ? 'Customer' : 'Product')}
+          placeholder="Search by product name or customer..."
         />
       </div>
 
